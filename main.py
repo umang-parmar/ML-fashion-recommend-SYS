@@ -78,3 +78,27 @@ if uploaded_file is not None:
     else:
         st.header("Some error occured in file upload")
 
+# RUN :-
+# ----------------------------------------------------------------------------------------------------
+# py -3.13 -m venv .venv 
+# .venv\Scripts\activate 
+#  python -m pip install --upgrade pip
+# pip install tensorflow streamlit numpy pillow scikit-learn tqdm opencv-python                                          
+# mkdir images, uploads, sample 
+# python app.py   
+# python test.py
+# streamlit run main.py
+# Our browser should open at http://localhost:8501. Upload a clothing photo to see 5 recommendations.
+
+# Next time
+
+## You only need:
+
+## powershell
+## .\venv\Scripts\Activate.ps1
+## streamlit run main.py
+
+# If activation is blocked, run the Set-ExecutionPolicy line from step 3 again.
+
+# To use all the images later, remove [:2000] and run python app.py again.
+
