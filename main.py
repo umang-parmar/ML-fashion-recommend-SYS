@@ -96,7 +96,7 @@ if uploaded_file is not None:
                 col.image(filenames[i], width="stretch")
             st.success("Matches are ordered from most similar to least similar.")
     else:
-        st.error("Some error occurred in file upload")
+        st.error("Some error occurred+ in file upload")
 
 def cards(title, items):
     st.subheader(title)
