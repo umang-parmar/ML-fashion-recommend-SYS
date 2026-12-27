@@ -1,82 +1,136 @@
-import streamlit as st
 import os
-from PIL import Image
-import numpy as np
 import pickle
-import tensorflow
-from tensorflow.keras.preprocessing import image
-from tensorflow.keras.layers import GlobalMaxPooling2D
-from tensorflow.keras.applications.resnet50 import ResNet50,preprocess_input
-from sklearn.neighbors import NearestNeighbors
-from numpy.linalg import norm
+import numpy as np
+import streamlit as st
+from PIL import Image
 
-feature_list = np.array(pickle.load(open('embeddings.pkl','rb')))
-filenames = pickle.load(open('filenames.pkl','rb'))
+os.chdir(os.path.dirname(os.path.abspath(__file__)))
+st.set_page_config(page_title="Fashion Recommender System", page_icon="👕", layout="wide")
 
-model = ResNet50(weights='imagenet',include_top=False,input_shape=(224,224,3))
-model.trainable = False
+st.markdown("""
+<style>
+.stApp {background:#faf7f2; color:#2f2a26;}
+header[data-testid="stHeader"] {background:#faf7f2;}
+.block-container {max-width:1600px; padding-top:3.5rem;}
+h1,h2,h3,h4,p,li,label {color:#2f2a26 !important;}
+.hero {background:#f1e4d8; border-radius:14px; padding:20px 34px; margin-bottom:8px;}
+.hero h1 {font-family:Georgia,serif; padding:0 0 6px 0;}
+.hero p {margin:0; font-size:1.05rem;}
+.card {background:#fff; border:1px solid #e8ddd1; border-radius:12px; padding:18px 20px; height:100%;}
+.card h4 {padding:0 0 8px 0; color:#9c4f36 !important;}
+section[data-testid="stFileUploaderDropzone"] {background:#fff; border:2px dashed #cfa893;}
+section[data-testid="stFileUploaderDropzone"] * {color:#2f2a26;}
+.stat {background:#fff; border:1px solid #e8ddd1; border-radius:12px; padding:10px; text-align:center;}
+.stat b {display:block; font-size:1.5rem; color:#9c4f36;}
+.foot {text-align:center; color:#7a6e65; border-top:1px solid #e8ddd1; margin-top:34px; padding-top:14px;}
+</style>
+""", unsafe_allow_html=True)
 
-model = tensorflow.keras.Sequential([
-    model,
-    GlobalMaxPooling2D()
-])
 
-st.title('Fashion Recommender System')
+@st.cache_data
+def load_data():
+    with open('embeddings.pkl', 'rb') as f:
+        features = np.array(pickle.load(f))
+    with open('filenames.pkl', 'rb') as f:
+        filenames = pickle.load(f)
+    return features, filenames
+
+
+@st.cache_resource(show_spinner="Loading model, please wait...")
+def load_model(size):
+    # pick the same model that app.py used to build embeddings.pkl
+    import tensorflow as tf
+    if size == 1280:
+        from tensorflow.keras.applications import mobilenet_v2 as net
+        base = net.MobileNetV2(weights='imagenet', include_top=False, input_shape=(224, 224, 3))
+    else:
+        from tensorflow.keras.applications import resnet50 as net
+        base = net.ResNet50(weights='imagenet', include_top=False, input_shape=(224, 224, 3))
+    model = tf.keras.Sequential([base, tf.keras.layers.GlobalMaxPooling2D()])
+    return model, net.preprocess_input
+
 
 def save_uploaded_file(uploaded_file):
     try:
-        with open(os.path.join('uploads',uploaded_file.name),'wb') as f:
+        os.makedirs('uploads', exist_ok=True)
+        with open(os.path.join('uploads', uploaded_file.name), 'wb') as f:
             f.write(uploaded_file.getbuffer())
-        return 1
-    except:
-        return 0
+        return True
+    except OSError:
+        return False
 
-def feature_extraction(img_path,model):
-    img = image.load_img(img_path, target_size=(224, 224))
-    img_array = image.img_to_array(img)
-    expanded_img_array = np.expand_dims(img_array, axis=0)
-    preprocessed_img = preprocess_input(expanded_img_array)
-    result = model.predict(preprocessed_img).flatten()
-    normalized_result = result / norm(result)
 
-    return normalized_result
+def recommend(img, features):
+    model, preprocess = load_model(features.shape[1])
+    x = np.array(img.resize((224, 224)), dtype='float32')
+    result = model(preprocess(x[None]), training=False).numpy()[0]
+    result /= np.linalg.norm(result)
+    return np.argsort(np.linalg.norm(features - result, axis=1))[:5]
 
-def recommend(features,feature_list):
-    neighbors = NearestNeighbors(n_neighbors=6, algorithm='brute', metric='euclidean')
-    neighbors.fit(feature_list)
 
-    distances, indices = neighbors.kneighbors([features])
+features, filenames = load_data()
 
-    return indices
+st.markdown("""<div class="hero"><h1>Fashion Recommender System</h1>
+<p>Found a shirt you like? Upload its photo and we will show you similar styles from our collection.</p></div>""",
+            unsafe_allow_html=True)
 
-# steps
-# file upload -> save
-uploaded_file = st.file_uploader("Choose an image")
+model_name = "MobileNetV2" if features.shape[1] == 1280 else "ResNet50"
+stats = [(len(filenames), "Products in collection"), (model_name, "Deep learning model"),
+         (features.shape[1], "Features per image"), (5, "Recommendations")]
+for col, (value, label) in zip(st.columns(4), stats):
+    col.markdown(f'<div class="stat"><b>{value}</b>{label}</div>', unsafe_allow_html=True)
+
+uploaded_file = st.file_uploader("Choose an image", type=['jpg', 'jpeg', 'png'])
+
 if uploaded_file is not None:
     if save_uploaded_file(uploaded_file):
-        # display the file
-        display_image = Image.open(uploaded_file)
-        st.image(display_image)
-        # feature extract
-        features = feature_extraction(os.path.join("uploads",uploaded_file.name),model)
-        #st.text(features)
-        # recommendention
-        indices = recommend(features,feature_list)
-        # show
-        col1,col2,col3,col4,col5 = st.columns(5)
-
-        with col1:
-            st.image(filenames[indices[0][0]])
-        with col2:
-            st.image(filenames[indices[0][1]])
-        with col3:
-            st.image(filenames[indices[0][2]])
-        with col4:
-            st.image(filenames[indices[0][3]])
-        with col5:
-            st.image(filenames[indices[0][4]])
+        img = Image.open(uploaded_file).convert('RGB')
+        left, right = st.columns([1, 4])
+        left.subheader("Your photo")
+        left.image(img, width="stretch")
+        with right:
+            st.subheader("Recommended for you")
+            with st.spinner("Finding similar products..."):
+                best = recommend(img, features)
+            for col, i in zip(st.columns(5), best):
+                col.image(filenames[i], width="stretch")
+            st.success("Matches are ordered from most similar to least similar.")
     else:
-        st.header("Some error occured in file upload")
+        st.error("Some error occurred in file upload")
+
+def cards(title, items):
+    st.subheader(title)
+    for col, (head, text) in zip(st.columns(len(items)), items):
+        col.markdown(f'<div class="card"><h4>{head}</h4><p>{text}</p></div>', unsafe_allow_html=True)
+
+
+cards("How it works", [
+    ("1. Upload", "Choose a clear photo of one clothing item."),
+    ("2. Prepare", "The photo is resized to 224 × 224 pixels and scaled for the model."),
+    ("3. Extract", f"{model_name} turns it into {features.shape[1]} numbers describing its appearance."),
+    ("4. Recommend", "The five items with the smallest Euclidean distance are shown.")])
+
+cards("About this project", [
+    ("The problem", "Describing a style in words is hard. A photo lets shoppers search by look."),
+    ("Our approach", "Content-based recommendation: items are matched by image features, not by ratings or purchase history."),
+    ("Transfer learning", f"{model_name} was pre-trained on ImageNet, so we use it without training from scratch.")])
+
+cards("Technology used", [
+    ("Python", "The language for the whole project."),
+    ("TensorFlow / Keras", "Runs the deep learning model."),
+    ("NumPy", "Normalises features and measures distance."),
+    ("Streamlit", "Builds this web page."),
+    ("Pillow and Pickle", "Read images and store features.")])
+
+cards("Good to know", [
+    ("Where it helps", "Online clothing stores, visual product search and \"similar items\" sections."),
+    ("Limitations", "Background, lighting and pose can affect matches. Only items in the collection can be shown."),
+    ("Future scope", "Filters for gender, colour and price, clothing detection and faster search for large catalogues.")])
+
+st.subheader("Tips for better results")
+st.markdown("Use good lighting, keep a plain background and show one item facing the front.")
+
+st.markdown('<div class="foot">Fashion Recommender System · A deep learning student project</div>', unsafe_allow_html=True)
 
 # RUN :-
 # ----------------------------------------------------------------------------------------------------
